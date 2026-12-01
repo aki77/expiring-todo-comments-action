@@ -36,15 +36,15 @@
     "@actions/github": "^9.1.1"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.6.4",
+    "@biomejs/biome": "2.6.9",
     "@jest/globals": "^30.5.2",
     "@rollup/plugin-commonjs": "^29.0.0",
     "@rollup/plugin-node-resolve": "^16.0.3",
     "@rollup/plugin-typescript": "^12.3.1",
-    "@types/node": "^24.19.2",
+    "@types/node": "^24.19.4",
     "jest": "^30.5.2",
     "js-yaml": "^5.5.0",
-    "rollup": "^4.67.2",
+    "rollup": "^4.69.0",
     "ts-jest": "^29.4.15",
     "ts-jest-resolver": "^2.0.1",
     "tslib": "^2.9.1",
