@@ -8,6 +8,20 @@ type IssueCreator = {
   createIssuesForExpiredTodos: (results: readonly Result[]) => Promise<void>
 }
 
+// Detect GitHub's 422 validation error raised when an assignee cannot be assigned
+const isAssigneeError = (error: unknown): boolean => {
+  const e = error as {
+    status?: number
+    response?: {data?: {errors?: {field?: string; code?: string}[]}}
+  } | null
+  const errors = e?.response?.data?.errors
+  return (
+    e?.status === 422 &&
+    Array.isArray(errors) &&
+    errors.some(x => x?.field === 'assignees' && x?.code === 'invalid')
+  )
+}
+
 export const createIssueCreator = (token: string): IssueCreator => {
   const octokit = github.getOctokit(token)
   const {owner, repo} = github.context.repo
@@ -68,7 +82,7 @@ export const createIssueCreator = (token: string): IssueCreator => {
     const fileUrl = `${github.context.serverUrl}/${owner}/${repo}/blob/${github.context.sha}/${result.file}#L${result.line}`
     const commitUrl = `${github.context.serverUrl}/${owner}/${repo}/commit/${result.blame.commit}`
 
-    const body = `## Expired TODO Comment
+    const buildBody = (author: string): string => `## Expired TODO Comment
 
 **Identifier**: \`${identifier}\`
 
@@ -78,7 +92,7 @@ export const createIssueCreator = (token: string): IssueCreator => {
 - **Due Date**: ${result.date}
 - **File**: [${result.file}:${result.line}](${fileUrl})
 - **Last Updated**: [${result.blame.date}](${commitUrl})
-- **Author**: ${mention}
+- **Author**: ${author}
 
 ### Full Comment
 \`\`\`
@@ -94,19 +108,29 @@ ${result.type}${result.date ? ` [${result.date}]` : ''}: ${result.comment}
       ? labelsInput.split(',').map(label => label.trim())
       : ['expired-todo']
 
-    try {
-      const issueParams = {
-        owner,
-        repo,
-        title,
-        body,
-        labels,
-        // Bot accounts cannot be assigned to issues
-        ...(authorInfo.username &&
-          !authorInfo.isBot && {assignees: [authorInfo.username]})
-      }
+    const baseParams = {owner, repo, title, labels}
+    const username = authorInfo.username
 
-      const {data: issue} = await octokit.rest.issues.create(issueParams)
+    try {
+      let issue
+      try {
+        ;({data: issue} = await octokit.rest.issues.create({
+          ...baseParams,
+          body: buildBody(mention),
+          // Bot accounts cannot be assigned to issues
+          ...(username && !authorInfo.isBot && {assignees: [username]})
+        }))
+      } catch (error) {
+        if (!(username && isAssigneeError(error))) throw error
+        core.warning(
+          `Could not assign ${username} to the issue for ${identifier}; creating the issue without assignees`
+        )
+        // Retry without assignees and without an @mention to avoid notifying external accounts
+        ;({data: issue} = await octokit.rest.issues.create({
+          ...baseParams,
+          body: buildBody(username)
+        }))
+      }
 
       core.info(`Created issue #${issue.number} for ${identifier}`)
     } catch (error) {
